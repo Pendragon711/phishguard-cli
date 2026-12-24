@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.jpeg" alt="PHISHGUARD CLI — Offline Heuristic Email Triage Tool" width="100%" />
+</p>
+
 # PhishGuard CLI (v0.2)
 
 Ferramenta de linha de comando em Go para **triagem heurística offline** de arquivos `.eml`.
