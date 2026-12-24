@@ -1,0 +1,11 @@
+From: Itau Seguranca <atendimento@1tau-seguranca.xyz>
+Reply-To: coleta@outro-dominio.top
+Return-Path: <bounce@envio-aleatorio.xyz>
+To: Daniel <daniel@empresa-exemplo.com.br>
+Subject: Sua conta precisa de verificacao imediata
+Date: Wed, 23 Dec 2026 15:00:00 -0400
+Message-ID: <fake-002@1tau-seguranca.xyz>
+Authentication-Results: mx.empresa-exemplo.com.br; spf=fail; dkim=none; dmarc=fail
+Content-Type: text/plain; charset=UTF-8
+
+Prezado cliente, sua conta foi bloqueada.

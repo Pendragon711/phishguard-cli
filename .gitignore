@@ -1,0 +1,14 @@
+# Binário compilado
+/phishguard-cli
+*.exe
+
+# Relatórios gerados
+relatorio*.md
+relatorio*.json
+
+# Temporários e editor
+*.tmp
+*.log
+.DS_Store
+.vscode/
+.idea/

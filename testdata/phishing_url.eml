@@ -1,0 +1,21 @@
+From: Itau Seguranca <atendimento@1tau-seguro.xyz>
+To: Daniel <daniel@empresa-exemplo.com.br>
+Subject: URGENTE: Conta bloqueada - Acao imediata
+Date: Wed, 23 Dec 2026 17:00:00 -0400
+Message-ID: <phish-005@1tau-seguro.xyz>
+Authentication-Results: mx.empresa-exemplo.com.br; spf=fail; dkim=none; dmarc=fail
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="bnd-url"
+
+--bnd-url
+Content-Type: text/plain; charset=UTF-8
+
+Seu acesso foi suspenso. Clique aqui em até 24 horas e confirme sua senha: https://1tau-seguro.xyz/login
+--bnd-url
+Content-Type: text/html; charset=UTF-8
+
+<html><body>
+<p><b>Último aviso:</b> conta bloqueada. Atualize seus dados:</p>
+<a href="https://1tau-seguro.xyz/login">https://www.itau.com.br/acesso</a>
+</body></html>
+--bnd-url--
