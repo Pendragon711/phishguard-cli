@@ -8,13 +8,12 @@ Apoia analistas de suporte, TI e segurança (SOC/Blue Team) na priorização ini
 
 ## Como compilar
 
-Requer Go instalado (sem dependências externas):
+Requer Go 1.27.5+ instalado (sem dependências externas):
 
 ```bash
 go build -o phishguard-cli ./cmd/phishguard-cli
 ```
 
-Ao publicar no GitHub, atualize `module github.com/Pendragon711/phishguard-cli` em `go.mod` para o caminho real do seu repositório e ajuste os imports internos correspondentes.
 
 ## Como usar
 
@@ -83,7 +82,7 @@ go test -race ./...
 
 ```text
 .
-├── cmd/phishguard-cli/          # CLI, flags (--json, --saida, --sem-cor, --help) e pasta
+├── cmd/phishguard-cli/  # CLI, flags (--json, --saida, --sem-cor, --help) e pasta
 ├── internal/
 │   ├── analise/          # Remetente, URLs, anexos, urgência, score/MITRE
 │   ├── email/            # Parser de cabeçalhos e leitura segura em memória
