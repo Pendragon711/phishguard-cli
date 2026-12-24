@@ -80,6 +80,38 @@ func extrairHostSeguro(u *url.URL) string {
 	return strings.ToLower(strings.TrimSpace(u.Hostname()))
 }
 
+func contarSubdominios(host string) int {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if host == "" {
+		return 0
+	}
+	partes := strings.Split(host, ".")
+	n := len(partes)
+	if n <= 2 {
+		return 0
+	}
+
+	suffixLen := 1
+	// Sufixos estaduais brasileiros: .<uf>.gov.br (ex.: .ms.gov.br, .sp.gov.br)
+	if n >= 4 && partes[n-1] == "br" && partes[n-2] == "gov" && len(partes[n-3]) == 2 {
+		suffixLen = 3
+	} else {
+		ultimos2 := partes[n-2] + "." + partes[n-1]
+		switch ultimos2 {
+		case "gov.br", "com.br", "org.br", "net.br", "edu.br", "mil.br",
+			"jus.br", "leg.br", "mp.br", "def.br",
+			"co.uk", "gov.uk", "org.uk":
+			suffixLen = 2
+		}
+	}
+
+	sub := n - (suffixLen + 1)
+	if sub < 0 {
+		return 0
+	}
+	return sub
+}
+
 func limparTextoHTML(s string) string {
 	s = reTagsHTML.ReplaceAllString(s, " ")
 	s = html.UnescapeString(s)
@@ -140,6 +172,15 @@ func AnalisarURLs(textoPlano, htmlBody string) ([]URLInfo, []Achado, bool) {
 	// 2. URLs em texto plano (se já veio no HTML, não duplica na exibição)
 	for _, u := range reURLTexto.FindAllString(textoPlano, -1) {
 		adicionar(u, "", "texto")
+	}
+
+	// 3. URLs soltas dentro do corpo HTML (ex.: <p>https://...</p> sem tag <a>)
+	if htmlBody != "" {
+		htmlSemLinks := reAnchorHTML.ReplaceAllString(htmlBody, " ")
+		textoDoHTML := limparTextoHTML(htmlSemLinks)
+		for _, u := range reURLTexto.FindAllString(textoDoHTML, -1) {
+			adicionar(u, "", "html")
+		}
 	}
 
 	var infos []URLInfo
@@ -206,7 +247,7 @@ func AnalisarURLs(textoPlano, htmlBody string) ([]URLInfo, []Achado, bool) {
 				fmt.Sprintf("Domínio da URL usa punycode (%s), técnica comum para imitar caracteres parecidos.", defanged))
 		}
 
-		if net.ParseIP(host) == nil && strings.Count(host, ".") >= 4 {
+		if net.ParseIP(host) == nil && contarSubdominios(host) >= 3 {
 			addAchado("url_muitos_subdominios", host, 15,
 				fmt.Sprintf("URL possui excesso de subdomínios (%s), técnica comum para esconder o domínio real.", defanged))
 		}
