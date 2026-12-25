@@ -48,6 +48,15 @@ func MesmoDominioOuSubdominio(a, b string) bool {
 	return a == b || strings.HasSuffix(a, "."+b) || strings.HasSuffix(b, "."+a)
 }
 
+func MesmoDominioOrganizacional(a, b string) bool {
+	orgA := dominioOrganizacional(a)
+	orgB := dominioOrganizacional(b)
+	if orgA == "" || orgB == "" {
+		return false
+	}
+	return orgA == orgB
+}
+
 func DominioOficial(dominio string, oficiais []string) bool {
 	dominio = strings.ToLower(strings.TrimSpace(dominio))
 	for _, oficial := range oficiais {
@@ -162,7 +171,7 @@ func AnalisarRemetente(msg *email.EmailParsed) (Autenticacao, []Achado) {
 
 	for _, rt := range msg.ReplyTo {
 		domRT := ExtrairDominio(rt.Email)
-		if domRT != "" && !MesmoDominioOuSubdominio(domRT, domFrom) {
+		if domRT != "" && !MesmoDominioOrganizacional(domRT, domFrom) {
 			achados = append(achados, Achado{
 				Regra:     "reply_to_diferente",
 				Peso:      25,
@@ -174,10 +183,10 @@ func AnalisarRemetente(msg *email.EmailParsed) (Autenticacao, []Achado) {
 
 	if msg.ReturnPath != "" {
 		domRP := ExtrairDominio(msg.ReturnPath)
-		if domRP != "" && !MesmoDominioOuSubdominio(domRP, domFrom) {
+		if domRP != "" && !MesmoDominioOrganizacional(domRP, domFrom) {
 			achados = append(achados, Achado{
 				Regra:     "return_path_diferente",
-				Peso:      15,
+				Peso:      8,
 				Descricao: fmt.Sprintf("Return-Path (%s) está em domínio diferente do From (%s).", domRP, domFrom),
 			})
 		}

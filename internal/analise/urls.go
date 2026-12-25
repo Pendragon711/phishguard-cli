@@ -80,6 +80,40 @@ func extrairHostSeguro(u *url.URL) string {
 	return strings.ToLower(strings.TrimSpace(u.Hostname()))
 }
 
+func tamanhoSufixoPublico(partes []string) int {
+	n := len(partes)
+	if n >= 4 && partes[n-1] == "br" && partes[n-2] == "gov" && len(partes[n-3]) == 2 {
+		return 3
+	}
+	if n >= 3 {
+		ultimos2 := partes[n-2] + "." + partes[n-1]
+		switch ultimos2 {
+		case "gov.br", "com.br", "org.br", "net.br", "edu.br", "mil.br",
+			"jus.br", "leg.br", "mp.br", "def.br",
+			"co.uk", "gov.uk", "org.uk":
+			return 2
+		}
+	}
+	return 1
+}
+
+func dominioOrganizacional(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if host == "" {
+		return ""
+	}
+	partes := strings.Split(host, ".")
+	n := len(partes)
+	if n <= 2 {
+		return host
+	}
+	baseLen := tamanhoSufixoPublico(partes) + 1
+	if baseLen >= n {
+		return host
+	}
+	return strings.Join(partes[n-baseLen:], ".")
+}
+
 func contarSubdominios(host string) int {
 	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 	if host == "" {
@@ -90,22 +124,7 @@ func contarSubdominios(host string) int {
 	if n <= 2 {
 		return 0
 	}
-
-	suffixLen := 1
-	// Sufixos estaduais brasileiros: .<uf>.gov.br (ex.: .ms.gov.br, .sp.gov.br)
-	if n >= 4 && partes[n-1] == "br" && partes[n-2] == "gov" && len(partes[n-3]) == 2 {
-		suffixLen = 3
-	} else {
-		ultimos2 := partes[n-2] + "." + partes[n-1]
-		switch ultimos2 {
-		case "gov.br", "com.br", "org.br", "net.br", "edu.br", "mil.br",
-			"jus.br", "leg.br", "mp.br", "def.br",
-			"co.uk", "gov.uk", "org.uk":
-			suffixLen = 2
-		}
-	}
-
-	sub := n - (suffixLen + 1)
+	sub := n - (tamanhoSufixoPublico(partes) + 1)
 	if sub < 0 {
 		return 0
 	}
