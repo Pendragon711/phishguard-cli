@@ -2,19 +2,33 @@ package analise
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/Pendragon711/phishguard-cli/internal/email"
 	"github.com/Pendragon711/phishguard-cli/internal/regras"
 )
 
+type AuthHeaderInfo struct {
+	Indice    int    `json:"indice"`
+	AuthServ  string `json:"authserv_id,omitempty"`
+	SPF       string `json:"spf,omitempty"`
+	DKIM      string `json:"dkim,omitempty"`
+	DMARC     string `json:"dmarc,omitempty"`
+	Bruto     string `json:"bruto"`
+	Confiavel bool   `json:"confiavel,omitempty"`
+}
+
 type Autenticacao struct {
-	SPF         string `json:"spf"`
-	DKIM        string `json:"dkim"`
-	DMARC       string `json:"dmarc"`
-	HeaderUsado string `json:"header_usado,omitempty"`
-	Aviso       string `json:"aviso"`
+	SPF                   string           `json:"spf"`
+	DKIM                  string           `json:"dkim"`
+	DMARC                 string           `json:"dmarc"`
+	AuthServID            string           `json:"authserv_id,omitempty"`
+	AuthServIDConfigurado string           `json:"authserv_id_configurado,omitempty"`
+	TotalHeaders          int              `json:"total_headers,omitempty"`
+	HeadersAnalisados     []AuthHeaderInfo `json:"headers_analisados,omitempty"`
+	Contradicoes          []string         `json:"contradicoes,omitempty"`
+	HeaderUsado           string           `json:"header_usado,omitempty"`
+	Aviso                 string           `json:"aviso"`
 }
 
 type Achado struct {
@@ -23,12 +37,6 @@ type Achado struct {
 	Descricao string `json:"descricao"`
 	MITRE     string `json:"mitre,omitempty"`
 }
-
-var (
-	reSPF   = regexp.MustCompile(`(?i)\bspf=([a-z]+)`)
-	reDKIM  = regexp.MustCompile(`(?i)\bdkim=([a-z]+)`)
-	reDMARC = regexp.MustCompile(`(?i)\bdmarc=([a-z]+)`)
-)
 
 func ExtrairDominio(endereco string) string {
 	endereco = strings.ToLower(strings.TrimSpace(endereco))
@@ -110,36 +118,308 @@ func CalcularScore(achados []Achado) (somaBruta int, scoreFinal int) {
 	return somaBruta, scoreFinal
 }
 
+func normalizarAuthServID(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	return strings.TrimSuffix(s, ".")
+}
+
+func removerComentariosAuth(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	profundidade := 0
+	emAspas := false
+	escapado := false
+
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if escapado {
+			if profundidade == 0 {
+				b.WriteByte(c)
+			}
+			escapado = false
+			continue
+		}
+		if c == 92 { // backslash
+			if profundidade == 0 {
+				b.WriteByte(c)
+			}
+			escapado = true
+			continue
+		}
+		if c == 34 && profundidade == 0 { // aspa dupla
+			emAspas = !emAspas
+			b.WriteByte(c)
+			continue
+		}
+		if !emAspas {
+			if c == 40 { // (
+				profundidade++
+				b.WriteByte(32)
+				continue
+			}
+			if c == 41 && profundidade > 0 { // )
+				profundidade--
+				continue
+			}
+		}
+		if profundidade == 0 {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+func dividirPorPontoEVirgula(s string) []string {
+	var partes []string
+	inicio := 0
+	emAspas := false
+	escapado := false
+
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if escapado {
+			escapado = false
+			continue
+		}
+		if c == 92 { // backslash
+			escapado = true
+			continue
+		}
+		if c == 34 { // aspa dupla
+			emAspas = !emAspas
+			continue
+		}
+		if c == 59 && !emAspas { // ;
+			partes = append(partes, s[inicio:i])
+			inicio = i + 1
+		}
+	}
+	partes = append(partes, s[inicio:])
+	return partes
+}
+
+func parseClausulaAuth(clausula string) (string, string, bool) {
+	c := strings.TrimSpace(clausula)
+	if c == "" {
+		return "", "", false
+	}
+	idxEq := strings.IndexByte(c, 61) // =
+	if idxEq <= 0 {
+		return "", "", false
+	}
+	metodo := strings.ToLower(strings.TrimSpace(c[:idxEq]))
+	if strings.ContainsAny(metodo, " \t\r\n") {
+		return "", "", false
+	}
+	resto := strings.TrimSpace(c[idxEq+1:])
+	if resto == "" {
+		return "", "", false
+	}
+	fim := 0
+	for fim < len(resto) {
+		ch := resto[fim]
+		if (ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90) {
+			fim++
+		} else {
+			break
+		}
+	}
+	if fim == 0 {
+		return "", "", false
+	}
+	if fim < len(resto) && resto[fim] != 32 && resto[fim] != 9 && resto[fim] != 13 && resto[fim] != 10 {
+		return "", "", false
+	}
+	return metodo, strings.ToLower(resto[:fim]), true
+}
+
+func parseAuthHeader(indice int, bruto string) AuthHeaderInfo {
+	limpo := strings.Join(strings.Fields(bruto), " ")
+	info := AuthHeaderInfo{
+		Indice: indice,
+		Bruto:  limpo,
+	}
+	if limpo == "" {
+		return info
+	}
+
+	semComentarios := removerComentariosAuth(limpo)
+	clausulas := dividirPorPontoEVirgula(semComentarios)
+	if len(clausulas) == 0 {
+		return info
+	}
+
+	inicioMetodos := 0
+	primeira := strings.TrimSpace(clausulas[0])
+	if primeira != "" {
+		if _, _, pareceMetodo := parseClausulaAuth(primeira); !pareceMetodo {
+			campos := strings.Fields(primeira)
+			if len(campos) > 0 && !strings.Contains(campos[0], "=") {
+				info.AuthServ = normalizarAuthServID(campos[0])
+			}
+			inicioMetodos = 1
+		}
+	}
+
+	for _, cl := range clausulas[inicioMetodos:] {
+		metodo, valor, ok := parseClausulaAuth(cl)
+		if !ok {
+			continue
+		}
+		switch metodo {
+		case "spf":
+			if info.SPF == "" {
+				info.SPF = valor
+			}
+		case "dkim":
+			if info.DKIM == "" {
+				info.DKIM = valor
+			}
+		case "dmarc":
+			if info.DMARC == "" {
+				info.DMARC = valor
+			}
+		}
+	}
+
+	return info
+}
+
+func polaridadeAuth(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "pass":
+		return "pass"
+	case "fail", "softfail":
+		return "fail"
+	default:
+		return ""
+	}
+}
+
+func labelAuthServ(s string) string {
+	if s == "" {
+		return "não identificado"
+	}
+	return s
+}
+
+func detectarContradicoes(headers []AuthHeaderInfo) []string {
+	mecanismos := []struct {
+		nome  string
+		obter func(AuthHeaderInfo) string
+	}{
+		{"SPF", func(h AuthHeaderInfo) string { return h.SPF }},
+		{"DKIM", func(h AuthHeaderInfo) string { return h.DKIM }},
+		{"DMARC", func(h AuthHeaderInfo) string { return h.DMARC }},
+	}
+
+	var contradicoes []string
+	for _, mec := range mecanismos {
+		var pos, neg *AuthHeaderInfo
+		for i := range headers {
+			h := &headers[i]
+			switch polaridadeAuth(mec.obter(*h)) {
+			case "pass":
+				if pos == nil {
+					pos = h
+				}
+			case "fail":
+				if neg == nil {
+					neg = h
+				}
+			}
+		}
+		if pos != nil && neg != nil {
+			contradicoes = append(contradicoes, fmt.Sprintf(
+				"%s contraditório entre headers: [%d] %s=%s vs [%d] %s=%s",
+				mec.nome,
+				pos.Indice, labelAuthServ(pos.AuthServ), mec.obter(*pos),
+				neg.Indice, labelAuthServ(neg.AuthServ), mec.obter(*neg),
+			))
+		}
+	}
+	return contradicoes
+}
+
 func AnalisarAutenticacao(msg *email.EmailParsed) Autenticacao {
+	return AnalisarAutenticacaoComOpcoes(msg, "")
+}
+
+func AnalisarAutenticacaoComOpcoes(msg *email.EmailParsed, authServIDConfiavel string) Autenticacao {
+	esperado := normalizarAuthServID(authServIDConfiavel)
 	auth := Autenticacao{
-		SPF:   "não informado",
-		DKIM:  "não informado",
-		DMARC: "não informado",
-		Aviso: "Valor declarado no header (não verificado offline; pode ser forjado pelo remetente).",
+		SPF:                   "não informado",
+		DKIM:                  "não informado",
+		DMARC:                 "não informado",
+		AuthServIDConfigurado: esperado,
+		Aviso:                 "Valor declarado no header (não verificado offline; pode ser forjado pelo remetente).",
 	}
 
 	if len(msg.AuthenticationResults) == 0 {
 		return auth
 	}
 
-	maisRecente := strings.TrimSpace(msg.AuthenticationResults[0])
-	auth.HeaderUsado = maisRecente
+	auth.HeadersAnalisados = make([]AuthHeaderInfo, 0, len(msg.AuthenticationResults))
+	for i, raw := range msg.AuthenticationResults {
+		h := parseAuthHeader(i, raw)
+		if esperado != "" && h.AuthServ == esperado {
+			h.Confiavel = true
+		}
+		auth.HeadersAnalisados = append(auth.HeadersAnalisados, h)
+	}
+	auth.TotalHeaders = len(auth.HeadersAnalisados)
+	auth.Contradicoes = detectarContradicoes(auth.HeadersAnalisados)
 
-	if m := reSPF.FindStringSubmatch(maisRecente); len(m) == 2 {
-		auth.SPF = strings.ToLower(m[1])
+	if esperado == "" {
+		sel := auth.HeadersAnalisados[0]
+		auth.HeaderUsado = sel.Bruto
+		auth.AuthServID = sel.AuthServ
+		if sel.SPF != "" {
+			auth.SPF = sel.SPF
+		}
+		if sel.DKIM != "" {
+			auth.DKIM = sel.DKIM
+		}
+		if sel.DMARC != "" {
+			auth.DMARC = sel.DMARC
+		}
+		return auth
 	}
-	if m := reDKIM.FindStringSubmatch(maisRecente); len(m) == 2 {
-		auth.DKIM = strings.ToLower(m[1])
+
+	encontrouConfiavel := false
+	for _, h := range auth.HeadersAnalisados {
+		if !h.Confiavel {
+			continue
+		}
+		if !encontrouConfiavel {
+			encontrouConfiavel = true
+			auth.HeaderUsado = h.Bruto
+			auth.AuthServID = h.AuthServ
+		}
+		if auth.SPF == "não informado" && h.SPF != "" {
+			auth.SPF = h.SPF
+		}
+		if auth.DKIM == "não informado" && h.DKIM != "" {
+			auth.DKIM = h.DKIM
+		}
+		if auth.DMARC == "não informado" && h.DMARC != "" {
+			auth.DMARC = h.DMARC
+		}
 	}
-	if m := reDMARC.FindStringSubmatch(maisRecente); len(m) == 2 {
-		auth.DMARC = strings.ToLower(m[1])
+
+	if !encontrouConfiavel {
+		auth.Aviso = fmt.Sprintf("Nenhum header Authentication-Results corresponde ao authserv-id confiável (%s); valores não confiáveis foram ignorados.", esperado)
 	}
 
 	return auth
 }
 
 func AnalisarRemetente(msg *email.EmailParsed) (Autenticacao, []Achado) {
-	auth := AnalisarAutenticacao(msg)
+	return AnalisarRemetenteComOpcoes(msg, "")
+}
+
+func AnalisarRemetenteComOpcoes(msg *email.EmailParsed, authServIDConfiavel string) (Autenticacao, []Achado) {
+	auth := AnalisarAutenticacaoComOpcoes(msg, authServIDConfiavel)
 	var achados []Achado
 
 	if auth.DMARC == "fail" {
@@ -162,6 +442,35 @@ func AnalisarRemetente(msg *email.EmailParsed) (Autenticacao, []Achado) {
 			Peso:      20,
 			Descricao: "DKIM declarado como fail no header (dkim=fail).",
 		})
+	}
+	if len(auth.Contradicoes) > 0 {
+		achados = append(achados, Achado{
+			Regra:     "auth_resultados_contraditorios",
+			Peso:      15,
+			Descricao: fmt.Sprintf("Múltiplos headers Authentication-Results apresentam resultados contraditórios (%s). Pode indicar injeção de header ou encaminhamento entre múltiplos relays.", strings.Join(auth.Contradicoes, "; ")),
+		})
+	}
+	if auth.AuthServIDConfigurado != "" && auth.TotalHeaders > 0 {
+		if auth.HeaderUsado == "" {
+			achados = append(achados, Achado{
+				Regra:     "authserv_nao_encontrado",
+				Peso:      10,
+				Descricao: fmt.Sprintf("Nenhum header Authentication-Results corresponde ao authserv-id confiável (%s).", auth.AuthServIDConfigurado),
+			})
+		}
+		naoConfiaveis := 0
+		for _, h := range auth.HeadersAnalisados {
+			if !h.Confiavel {
+				naoConfiaveis++
+			}
+		}
+		if naoConfiaveis > 0 {
+			achados = append(achados, Achado{
+				Regra:     "auth_header_nao_confiavel",
+				Peso:      5,
+				Descricao: fmt.Sprintf("Encontrados %d header(s) Authentication-Results com authserv-id diferente de %q (ignorados no veredito principal; podem vir de relays anteriores ou injeção).", naoConfiaveis, auth.AuthServIDConfigurado),
+			})
+		}
 	}
 
 	domFrom := ExtrairDominio(msg.From.Email)

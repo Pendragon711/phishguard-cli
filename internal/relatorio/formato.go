@@ -150,7 +150,7 @@ func FormatarJSON(v any) (string, error) {
 // FormatarTerminal gera saída em PT-BR segura para terminal (sem ANSI/controle).
 func FormatarTerminal(r RelatorioEML) string {
 	var b strings.Builder
-	b.WriteString("=== PHISHGUARD CLI (v0.2) ===\n")
+	b.WriteString("=== PHISHGUARD CLI (v0.3.0) ===\n")
 	fmt.Fprintf(&b, "Arquivo:      %s (%d bytes)\n", EscaparTerminal(r.Arquivo), r.TamanhoBytes)
 	fmt.Fprintf(&b, "Assunto:      %s\n", EscaparTerminal(r.Headers.Assunto))
 	fmt.Fprintf(&b, "Data:         %s\n", EscaparTerminal(r.Headers.Data))
@@ -168,6 +168,43 @@ func FormatarTerminal(r RelatorioEML) string {
 		fmt.Fprintf(&b, "Header usado: %s\n", EscaparTerminal(r.Autenticacao.HeaderUsado))
 	} else {
 		b.WriteString("Header usado: nenhum (Authentication-Results ausente)\n")
+	}
+	if r.Autenticacao.AuthServID != "" {
+		fmt.Fprintf(&b, "authserv-id: %s\n", EscaparTerminal(r.Autenticacao.AuthServID))
+	}
+	if r.Autenticacao.AuthServIDConfigurado != "" {
+		fmt.Fprintf(&b, "authserv-id confiável: %s\n", EscaparTerminal(r.Autenticacao.AuthServIDConfigurado))
+	}
+	if r.Autenticacao.TotalHeaders > 1 {
+		fmt.Fprintf(&b, "Headers Authentication-Results encontrados: %d\n", r.Autenticacao.TotalHeaders)
+		for _, h := range r.Autenticacao.HeadersAnalisados {
+			status := ""
+			if r.Autenticacao.AuthServIDConfigurado != "" {
+				if h.Confiavel {
+					status = " [confiável]"
+				} else {
+					status = " [não confiável]"
+				}
+			}
+			authServ := h.AuthServ
+			if authServ == "" {
+				authServ = "não identificado"
+			}
+			fmt.Fprintf(&b, "  [%d] %s%s (spf=%s, dkim=%s, dmarc=%s)\n",
+				h.Indice,
+				EscaparTerminal(authServ),
+				status,
+				EscaparTerminal(valorAuthOuNA(h.SPF)),
+				EscaparTerminal(valorAuthOuNA(h.DKIM)),
+				EscaparTerminal(valorAuthOuNA(h.DMARC)),
+			)
+		}
+	}
+	if len(r.Autenticacao.Contradicoes) > 0 {
+		b.WriteString("Contradições detectadas:\n")
+		for _, c := range r.Autenticacao.Contradicoes {
+			fmt.Fprintf(&b, "  - %s\n", EscaparTerminal(c))
+		}
 	}
 	fmt.Fprintf(&b, "Aviso: %s\n", r.Autenticacao.Aviso)
 
@@ -270,6 +307,43 @@ func FormatarMarkdown(r RelatorioEML) string {
 	fmt.Fprintf(&b, "- **DMARC:** %s\n", EscaparMarkdown(r.Autenticacao.DMARC))
 	if r.Autenticacao.HeaderUsado != "" {
 		fmt.Fprintf(&b, "- **Header usado:** %s\n", EscaparMarkdown(r.Autenticacao.HeaderUsado))
+	}
+	if r.Autenticacao.AuthServID != "" {
+		fmt.Fprintf(&b, "- **authserv-id:** %s\n", EscaparMarkdown(r.Autenticacao.AuthServID))
+	}
+	if r.Autenticacao.AuthServIDConfigurado != "" {
+		fmt.Fprintf(&b, "- **authserv-id confiável:** %s\n", EscaparMarkdown(r.Autenticacao.AuthServIDConfigurado))
+	}
+	if r.Autenticacao.TotalHeaders > 1 {
+		fmt.Fprintf(&b, "- **Headers Authentication-Results encontrados:** %d\n", r.Autenticacao.TotalHeaders)
+		for _, h := range r.Autenticacao.HeadersAnalisados {
+			status := ""
+			if r.Autenticacao.AuthServIDConfigurado != "" {
+				if h.Confiavel {
+					status = " [confiável]"
+				} else {
+					status = " [não confiável]"
+				}
+			}
+			authServ := h.AuthServ
+			if authServ == "" {
+				authServ = "não identificado"
+			}
+			fmt.Fprintf(&b, "  - [%d] %s%s (spf=%s, dkim=%s, dmarc=%s)\n",
+				h.Indice,
+				EscaparMarkdown(authServ),
+				status,
+				EscaparMarkdown(valorAuthOuNA(h.SPF)),
+				EscaparMarkdown(valorAuthOuNA(h.DKIM)),
+				EscaparMarkdown(valorAuthOuNA(h.DMARC)),
+			)
+		}
+	}
+	if len(r.Autenticacao.Contradicoes) > 0 {
+		b.WriteString("- **Contradições detectadas:**\n")
+		for _, c := range r.Autenticacao.Contradicoes {
+			fmt.Fprintf(&b, "  - %s\n", EscaparMarkdown(c))
+		}
 	}
 	fmt.Fprintf(&b, "- **Aviso:** %s\n\n", EscaparMarkdown(r.Autenticacao.Aviso))
 
@@ -382,4 +456,11 @@ func FormatarMarkdownPasta(p RelatorioPasta) string {
 		}
 	}
 	return b.String()
+}
+
+func valorAuthOuNA(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "n/a"
+	}
+	return s
 }

@@ -130,3 +130,42 @@ func TestSaidaRecusaSobrescritaESymlink(t *testing.T) {
 		t.Errorf("permissão esperada 0600, obteve %o", info.Mode().Perm())
 	}
 }
+
+func TestCLIAuthServIDMultiplosHeaders(t *testing.T) {
+	dir := t.TempDir()
+	emlPath := filepath.Join(dir, "multi_auth.eml")
+	eml := "From: aviso@empresa.com.br\r\n" +
+		"To: vitima@empresa.com.br\r\n" +
+		"Subject: Teste authserv-id\r\n" +
+		"Date: Sun, 27 Dec 2026 12:00:00 -0400\r\n" +
+		"Authentication-Results: fake.atacante.xyz; spf=pass; dkim=pass; dmarc=pass\r\n" +
+		"Authentication-Results: mx.empresa.com.br; spf=fail; dkim=pass; dmarc=fail\r\n" +
+		"\r\n" +
+		"Corpo simples de teste.\r\n"
+	if err := os.WriteFile(emlPath, []byte(eml), 0644); err != nil {
+		t.Fatalf("erro ao gravar eml sintético: %v", err)
+	}
+
+	var out, errBuf bytes.Buffer
+	code := executar([]string{"analisar", "--authserv-id", "mx.empresa.com.br", "--json", emlPath}, &out, &errBuf)
+	if code != 0 {
+		t.Fatalf("esperado exit code 0, obteve %d (stderr: %s)", code, errBuf.String())
+	}
+
+	var r relatorio.RelatorioEML
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+		t.Fatalf("JSON inválido: %v", err)
+	}
+	if r.Autenticacao.AuthServID != "mx.empresa.com.br" {
+		t.Errorf("AuthServID = %q; esperado mx.empresa.com.br", r.Autenticacao.AuthServID)
+	}
+	if r.Autenticacao.DMARC != "fail" || r.Autenticacao.SPF != "fail" {
+		t.Errorf("esperava spf=fail e dmarc=fail do header confiável, obteve spf=%q dmarc=%q", r.Autenticacao.SPF, r.Autenticacao.DMARC)
+	}
+	if r.Autenticacao.TotalHeaders != 2 {
+		t.Errorf("TotalHeaders = %d; esperado 2", r.Autenticacao.TotalHeaders)
+	}
+	if len(r.Autenticacao.Contradicoes) != 2 {
+		t.Errorf("esperava 2 contradições, obteve %v", r.Autenticacao.Contradicoes)
+	}
+}

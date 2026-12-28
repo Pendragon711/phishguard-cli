@@ -22,7 +22,7 @@ func main() {
 }
 
 func imprimirAjuda(w io.Writer) {
-	fmt.Fprintln(w, "PhishGuard CLI (v0.2) — Triagem heurística offline de arquivos .eml")
+	fmt.Fprintln(w, "PhishGuard CLI (v0.3.0) — Triagem heurística offline de arquivos .eml")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Uso:")
 	fmt.Fprintln(w, "  phishguard-cli analisar [flags] <arquivo.eml|pasta>")
@@ -31,6 +31,7 @@ func imprimirAjuda(w io.Writer) {
 	fmt.Fprintln(w, "Flags:")
 	fmt.Fprintln(w, "  --json          Exibe saída estruturada em JSON")
 	fmt.Fprintln(w, "  --saida PATH    Grava relatório Markdown no caminho informado (0600, não sobrescreve)")
+	fmt.Fprintln(w, "  --authserv-id H Filtra Authentication-Results pelo authserv-id confiável (ex.: mx.empresa.com.br)")
 	fmt.Fprintln(w, "  --sem-cor       Desativa cores no terminal (sem efeito: saída já é sem cor)")
 	fmt.Fprintln(w, "  --help, -h      Exibe esta ajuda")
 	fmt.Fprintln(w, "")
@@ -62,6 +63,7 @@ func executar(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() { imprimirAjuda(stderr) }
 	usarJSON := fs.Bool("json", false, "Exibe saída estruturada em JSON")
 	caminhoSaida := fs.String("saida", "", "Grava relatório Markdown no caminho especificado (não sobrescreve existente)")
+	authServID := fs.String("authserv-id", "", "authserv-id confiável para filtrar Authentication-Results")
 	semCor := fs.Bool("sem-cor", false, "Desativa cores no terminal (sem efeito: saída já é sem cor)")
 	_ = semCor // Decisão: nenhuma cor ANSI é emitida nesta versão.
 
@@ -95,7 +97,7 @@ func executar(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if info.IsDir() {
-		relPasta, err := analisarPasta(alvo, MaxArquivosPasta)
+		relPasta, err := analisarPasta(alvo, MaxArquivosPasta, *authServID)
 		if err != nil {
 			fmt.Fprintf(stderr, "Erro ao analisar pasta: %v\n", err)
 			return 1
@@ -123,7 +125,7 @@ func executar(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	rel, err := analisarArquivoEML(alvo)
+	rel, err := analisarArquivoEML(alvo, *authServID)
 	if err != nil {
 		fmt.Fprintf(stderr, "Erro: %v\n", err)
 		return 1
@@ -151,7 +153,7 @@ func executar(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func analisarArquivoEML(caminho string) (relatorio.RelatorioEML, error) {
+func analisarArquivoEML(caminho, authServID string) (relatorio.RelatorioEML, error) {
 	msg, err := email.CarregarEML(caminho)
 	if err != nil {
 		return relatorio.RelatorioEML{}, err
@@ -162,7 +164,7 @@ func analisarArquivoEML(caminho string) (relatorio.RelatorioEML, error) {
 		return relatorio.RelatorioEML{}, fmt.Errorf("falha ao ler corpo/anexos: %w", err)
 	}
 
-	auth, achadosRem := analise.AnalisarRemetente(msg)
+	auth, achadosRem := analise.AnalisarRemetenteComOpcoes(msg, authServID)
 	urls, achadosURL, urlsTruncadas := analise.AnalisarURLs(conteudo.TextoPlano, conteudo.HTML)
 	achadosAnexo := analise.AnalisarAnexos(conteudo.Anexos)
 	termosUrgencia, achadosTexto := analise.AnalisarTexto(msg.Subject, conteudo.TextoPlano, conteudo.HTML)
@@ -177,7 +179,7 @@ func analisarArquivoEML(caminho string) (relatorio.RelatorioEML, error) {
 	return relatorio.ConstruirRelatorioEML(msg, auth, urls, urlsTruncadas, conteudo, termosUrgencia, score), nil
 }
 
-func analisarPasta(pasta string, limite int) (relatorio.RelatorioPasta, error) {
+func analisarPasta(pasta string, limite int, authServID string) (relatorio.RelatorioPasta, error) {
 	entradas, err := os.ReadDir(pasta)
 	if err != nil {
 		return relatorio.RelatorioPasta{}, err
@@ -214,7 +216,7 @@ func analisarPasta(pasta string, limite int) (relatorio.RelatorioPasta, error) {
 		processados++
 
 		caminho := filepath.Join(pasta, entry.Name())
-		rel, err := analisarArquivoEML(caminho)
+		rel, err := analisarArquivoEML(caminho, authServID)
 		if err != nil {
 			res.Erros = append(res.Erros, relatorio.ErroArquivo{
 				Arquivo: caminho,
@@ -244,7 +246,7 @@ func analisarPasta(pasta string, limite int) (relatorio.RelatorioPasta, error) {
 
 func formatarResumoPastaTerminal(p relatorio.RelatorioPasta) string {
 	var b strings.Builder
-	b.WriteString("=== PHISHGUARD CLI — RESUMO DA PASTA (v0.2) ===\n")
+	b.WriteString("=== PHISHGUARD CLI — RESUMO DA PASTA (v0.3.0) ===\n")
 	fmt.Fprintf(&b, "Pasta:       %s\n", relatorio.EscaparTerminal(p.Pasta))
 	fmt.Fprintf(&b, "Analisados:  %d | Erros: %d | Maior score: %d/100\n", p.TotalAnalisados, p.TotalErros, p.MaiorScore)
 	if p.Truncado {
